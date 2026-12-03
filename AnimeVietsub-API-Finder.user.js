@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnimeVietsub API Finder
 // @namespace    https://github.com/quanghuy2203/Animevietsub-api-finder
-// @version      2.0.2
+// @version      2.0.3
 // @description  Find fetch, XHR, iframe, video and JSON requests used by AnimeVietsub
 // @match        *://*/*
 // @run-at       document-start
@@ -160,11 +160,19 @@
         addRecord(event.data.payload);
     });
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', createPanel, { once: true });
-    } else {
-        createPanel();
+    function startPanel() {
+        if (!document.documentElement) {
+            setTimeout(startPanel, 10);
+            return;
+        }
+        try {
+            createPanel();
+        } catch (error) {
+            console.warn('[AVS API Finder] Panel creation failed:', error);
+        }
     }
+
+    startPanel();
 
     function startPageHook() {
         if (!document.documentElement) {
