@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnimeVietsub API Finder
 // @namespace    https://github.com/quanghuy2203/Animevietsub-api-finder
-// @version      2.0.6
+// @version      2.0.7
 // @description  Find fetch, XHR, iframe, video and JSON requests used by AnimeVietsub
 // @match        *://*/*
 // @run-at       document-start
@@ -42,7 +42,7 @@
             '      const init = args[1] || {};',
             '      emit("fetch", url, { method: (init.method || "GET").toUpperCase() });',
             '      return originalFetch.apply(this, args).then(response => {',
-            '        emit("fetch-response", response.url || url, { status: response.status, contentType: response.headers.get("content-type") || "" });',
+            '        emit("fetch-response", response.url || url, { method: String(init.method || args[0]?.method || "GET").toUpperCase(), status: response.status, contentType: response.headers.get("content-type") || "" });',
             '        return response;',
             '      });',
             '    };',
@@ -57,7 +57,7 @@
             '  };',
             '  XMLHttpRequest.prototype.send = function () {',
             '    const xhr = this;',
-            '    xhr.addEventListener("load", function () { emit("xhr-response", xhr.responseURL || xhr.__avsUrl, { status: xhr.status, contentType: xhr.getResponseHeader("content-type") || "" }); }, { once: true });',
+            '    xhr.addEventListener("load", function () { emit("xhr-response", xhr.responseURL || xhr.__avsUrl, { method: String(xhr.__avsMethod).toUpperCase(), status: xhr.status, contentType: xhr.getResponseHeader("content-type") || "" }); }, { once: true });',
             '    return originalSend.apply(this, arguments);',
             '  };',
             '  const observe = entries => entries.forEach(entry => emit("resource", entry.name, { initiatorType: entry.initiatorType || "" }));',
@@ -70,7 +70,7 @@
             '    if (element && element.src) emit(element.tagName.toLowerCase(), element.src, { initiatorType: element.tagName.toLowerCase() });',
             '  }, true);',
             '})();'
-        ].join('\\n');
+        ].join('\n');
 
         const script = document.createElement('script');
         script.textContent = code;
@@ -149,7 +149,17 @@
     }
 
     function addRecord(item) {
-        if (!item || !item.url) return;
+        if (typeof item?.url !== 'string') return;
+        let url;
+        try { url = new URL(item.url, location.href); } catch { return; }
+        if (!['https:', 'http:'].includes(url.protocol)) return;
+        const api = /^(fetch|xhr|xmlhttprequest)/.test(item.kind);
+        if (item.kind !== 'iframe' && !(api && url.origin === location.origin) &&
+            !/\.(m3u8|mpd|mp4|vtt)$/i.test(url.pathname)) return;
+        const path = url.pathname.split('/').map(p => p.length > 32 ? '[redacted]' : p).join('/');
+        item = { kind: item.kind, url: url.origin + path, method: item.method,
+            status: item.status, contentType: item.contentType,
+            queryKeys: [...new Set(url.searchParams.keys())] };
         const key = item.kind + '|' + item.url + '|' + (item.status || '');
         if (seen.has(key)) return;
         seen.add(key);
@@ -164,11 +174,11 @@
         const query = (filter?.value || '').toLowerCase();
         const visible = records.filter(item => JSON.stringify(item).toLowerCase().includes(query));
         panel.querySelector('.avs-count').textContent = records.length + ' requests (' + visible.length + ' shown)';
-        list.textContent = visible.map(item => '[' + item.kind + '] ' + item.url + (item.status ? ' | status=' + item.status : '') + (item.contentType ? ' | ' + item.contentType : '')).join('\\n');
+        list.textContent = visible.map(item => '[' + item.kind + '] ' + item.url + (item.status ? ' | status=' + item.status : '') + (item.contentType ? ' | ' + item.contentType : '')).join('\n');
     }
 
     window.addEventListener('message', event => {
-        if (event.data?.type !== MESSAGE) return;
+        if (event.origin !== location.origin || event.data?.type !== MESSAGE) return;
         addRecord(event.data.payload);
     });
 
