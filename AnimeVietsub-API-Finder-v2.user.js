@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnimeVietsub API Finder
 // @namespace    https://github.com/quanghuy2203/Animevietsub-api-finder
-// @version      2.0.0
+// @version      2.0.1
 // @description  Find fetch, XHR, iframe, video and JSON requests used by AnimeVietsub
 // @match        *://*/*
 // @run-at       document-start
@@ -166,5 +166,18 @@
         createPanel();
     }
 
-    injectPageHook();
+    function startPageHook() {
+        if (!document.documentElement) {
+            setTimeout(startPageHook, 10);
+            return;
+        }
+
+        try {
+            injectPageHook();
+        } catch (error) {
+            console.warn('[AVS API Finder] Hook injection failed:', error);
+        }
+    }
+
+    startPageHook();
 })();
