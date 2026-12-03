@@ -13,7 +13,7 @@
 (function () {
     'use strict';
 
-    if (!/(^|\\.)animevietsub\\.[a-z.]+$/i.test(location.hostname)) return;
+    if (!/(^|\.)animevietsub\.[a-z.]+$/i.test(location.hostname)) return;
 
     const MESSAGE = '__AVS_API_FINDER__';
     const records = [];
