@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnimeVietsub API Finder
 // @namespace    https://github.com/quanghuy2203/Animevietsub-api-finder
-// @version      2.0.9
+// @version      2.1.0
 // @description  Find fetch, XHR, iframe, video and JSON requests used by AnimeVietsub
 // @match        *://*/*
 // @run-at       document-start
@@ -60,7 +60,7 @@
             '    const xhr = this;',
             "    const body = arguments[0];",
             "    const target = new URL(xhr.__avsUrl, location.href);",
-            "    const inspect = target.origin === location.origin && target.pathname === \"/ajax/player\" && /^post$/i.test(xhr.__avsMethod);",
+            "    const inspect = target.origin === location.origin && ['/ajax/player', '/ajax/all'].includes(target.pathname) && /^post$/i.test(xhr.__avsMethod);",
             "    const requestId = inspect ? ++playerSequence : undefined;",
             "    let bodyKeys;",
             "    let bodyFormat = body == null ? 'none' : 'unknown';",
@@ -92,7 +92,8 @@
             "        const tags = Object.fromEntries(['iframe','video','source','script','form'].map(tag => [tag, (sample.match(new RegExp('<' + tag + '\\\\b', 'gi')) || []).length]));",
             "        hasIframe = tags.iframe > 0;",
             "        const mediaHints = [...new Set((sample.match(/\\.(m3u8|mpd|mp4|webm|vtt)\\b/gi) || []).map(x => x.toLowerCase()))];",
-            "        responseShape = { tags, mediaHints, characters: html.length, truncated: html.length > sample.length };",
+            "        const shape = sample.trimStart().startsWith('<') ? 'markup' : /^[{\\[]/.test(sample.trimStart()) ? 'json-like' : sample.trim() ? 'text' : 'empty';",
+            "        responseShape = { shape, tags, mediaHints, characters: html.length, truncated: html.length > sample.length };",
             "      }",
             "      emit('xhr-response', inspect ? xhr.__avsUrl : (xhr.responseURL || xhr.__avsUrl), { method: String(xhr.__avsMethod).toUpperCase(), status: xhr.status, contentType, bodyKeys, bodyFormat: inspect ? bodyFormat : undefined, requestId, responseShape, hasIframe });",
             "    }, { once: true });",
@@ -212,6 +213,7 @@
             requestId: Number.isInteger(item.requestId) ? item.requestId : undefined,
             bodyFormat: ['none','unknown','multipart','urlencoded','json'].includes(item.bodyFormat) ? item.bodyFormat : undefined,
             responseShape: item.responseShape ? {
+                shape: ['markup', 'json-like', 'text', 'empty'].includes(item.responseShape.shape) ? item.responseShape.shape : undefined,
                 tags: Object.fromEntries(['iframe','video','source','script','form'].map(tag =>
                     [tag, Number.isInteger(item.responseShape.tags?.[tag]) ? item.responseShape.tags[tag] : 0])),
                 mediaHints: Array.isArray(item.responseShape.mediaHints) ?
