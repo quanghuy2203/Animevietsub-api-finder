@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnimeVietsub API Finder
 // @namespace    https://github.com/quanghuy2203/Animevietsub-api-finder
-// @version      2.0.3
+// @version      2.0.4
 // @description  Find fetch, XHR, iframe, video and JSON requests used by AnimeVietsub
 // @match        *://*/*
 // @run-at       document-start
@@ -101,7 +101,7 @@
             '#avs-api-finder-panel .avs-count{padding:5px 8px;color:#9ca3af}',
             '#avs-api-finder-panel pre{margin:0;padding:8px;max-height:50vh;overflow:auto;white-space:pre-wrap;word-break:break-all}'
         ].join('');
-        document.documentElement.append(style, panel);
+        document.body.append(style, panel);
 
         list = panel.querySelector('[data-list]');
         filter = panel.querySelector('[data-filter]');
@@ -161,7 +161,7 @@
     });
 
     function startPanel() {
-        if (!document.documentElement) {
+        if (!document.body) {
             setTimeout(startPanel, 10);
             return;
         }
