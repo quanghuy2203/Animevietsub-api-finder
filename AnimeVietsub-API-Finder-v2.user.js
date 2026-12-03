@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnimeVietsub API Finder
 // @namespace    https://github.com/quanghuy2203/Animevietsub-api-finder
-// @version      2.0.8
+// @version      2.0.9
 // @description  Find fetch, XHR, iframe, video and JSON requests used by AnimeVietsub
 // @match        *://*/*
 // @run-at       document-start
@@ -48,7 +48,8 @@
             '    };',
             '  }',
             '  const originalOpen = XMLHttpRequest.prototype.open;',
-            '  const originalSend = XMLHttpRequest.prototype.send;',
+            "  const originalSend = XMLHttpRequest.prototype.send;",
+            "  let playerSequence = 0;",
             '  XMLHttpRequest.prototype.open = function (method, url) {',
             '    this.__avsUrl = urlOf(url);',
             '    this.__avsMethod = method || "GET";',
@@ -60,23 +61,40 @@
             "    const body = arguments[0];",
             "    const target = new URL(xhr.__avsUrl, location.href);",
             "    const inspect = target.origin === location.origin && target.pathname === \"/ajax/player\" && /^post$/i.test(xhr.__avsMethod);",
+            "    const requestId = inspect ? ++playerSequence : undefined;",
             "    let bodyKeys;",
+            "    let bodyFormat = body == null ? 'none' : 'unknown';",
             "    if (inspect) {",
             "      try {",
-            "        if (body instanceof FormData || body instanceof URLSearchParams) bodyKeys = [...new Set(body.keys())];",
+            "        if (body instanceof FormData || body instanceof URLSearchParams) {",
+            "          bodyFormat = body instanceof FormData ? 'multipart' : 'urlencoded';",
+            "          bodyKeys = [...new Set(body.keys())];",
+            "        }",
             "        else if (typeof body === \"string\" && body.length <= 64000) {",
-            "          if (body.trim().startsWith(\"{\")) bodyKeys = Object.keys(JSON.parse(body));",
-            "          else if (body.includes(\"=\")) bodyKeys = [...new Set(new URLSearchParams(body).keys())];",
+            "          if (body.trim().startsWith('{')) {",
+            "            bodyKeys = Object.keys(JSON.parse(body));",
+            "            bodyFormat = 'json';",
+            "          }",
+            "          else if (body.includes('=')) {",
+            "            bodyKeys = [...new Set(new URLSearchParams(body).keys())];",
+            "            bodyFormat = 'urlencoded';",
+            "          }",
             "        }",
             "      } catch (_) {}",
             "    }",
-            "    xhr.addEventListener(\"load\", function () {",
+            "    if (inspect) emit('player-send', xhr.__avsUrl, { requestId, method: 'POST', bodyFormat, bodyKeys });",
+            "    xhr.addEventListener('loadend', function () {",
             "      const contentType = xhr.getResponseHeader(\"content-type\") || \"\";",
-            "      let hasIframe;",
+            "      let hasIframe, responseShape;",
             "      if (inspect && xhr.responseURL && new URL(xhr.responseURL).origin === location.origin && /text\\/html/i.test(contentType) && (xhr.responseType === \"\" || xhr.responseType === \"text\")) {",
-            "        hasIframe = /<iframe\\b/i.test(xhr.responseText);",
+            "        const html = xhr.responseText;",
+            "        const sample = html.slice(0, 262144);",
+            "        const tags = Object.fromEntries(['iframe','video','source','script','form'].map(tag => [tag, (sample.match(new RegExp('<' + tag + '\\\\b', 'gi')) || []).length]));",
+            "        hasIframe = tags.iframe > 0;",
+            "        const mediaHints = [...new Set((sample.match(/\\.(m3u8|mpd|mp4|webm|vtt)\\b/gi) || []).map(x => x.toLowerCase()))];",
+            "        responseShape = { tags, mediaHints, characters: html.length, truncated: html.length > sample.length };",
             "      }",
-            "      emit(\"xhr-response\", xhr.responseURL || xhr.__avsUrl, { method: String(xhr.__avsMethod).toUpperCase(), status: xhr.status, contentType, bodyKeys, hasIframe });",
+            "      emit('xhr-response', inspect ? xhr.__avsUrl : (xhr.responseURL || xhr.__avsUrl), { method: String(xhr.__avsMethod).toUpperCase(), status: xhr.status, contentType, bodyKeys, bodyFormat: inspect ? bodyFormat : undefined, requestId, responseShape, hasIframe });",
             "    }, { once: true });",
             '    return originalSend.apply(this, arguments);',
             '  };',
@@ -181,17 +199,28 @@
         if (typeof item?.url !== 'string') return;
         let url;
         try { url = new URL(item.url, location.href); } catch { return; }
-        if (!['https:', 'http:'].includes(url.protocol)) return;
+        if (!['https:', 'http:'].includes(url.protocol) || url.pathname.startsWith('/cdn-cgi/')) return;
         const api = /^(fetch|xhr|xmlhttprequest)/.test(item.kind);
-        if (item.kind !== 'iframe' && !(api && url.origin === location.origin) &&
+        if (item.kind !== 'player-send' && item.kind !== 'iframe' && !(api && url.origin === location.origin) &&
             !/\.(m3u8|mpd|mp4|vtt)$/i.test(url.pathname)) return;
         const path = url.pathname.split('/').map(p => p.length > 32 ? '[redacted]' : p).join('/');
         item = { kind: item.kind, url: url.origin + path, method: item.method,
             status: item.status, contentType: item.contentType,
             queryKeys: [...new Set(url.searchParams.keys())],
             bodyKeys: Array.isArray(item.bodyKeys) ? item.bodyKeys.filter(key => typeof key === 'string' && /^[a-z0-9_.\[\]-]{1,64}$/i.test(key)).slice(0, 50) : undefined,
+            observedAt: typeof item.time === 'string' ? item.time : undefined,
+            requestId: Number.isInteger(item.requestId) ? item.requestId : undefined,
+            bodyFormat: ['none','unknown','multipart','urlencoded','json'].includes(item.bodyFormat) ? item.bodyFormat : undefined,
+            responseShape: item.responseShape ? {
+                tags: Object.fromEntries(['iframe','video','source','script','form'].map(tag =>
+                    [tag, Number.isInteger(item.responseShape.tags?.[tag]) ? item.responseShape.tags[tag] : 0])),
+                mediaHints: Array.isArray(item.responseShape.mediaHints) ?
+                    item.responseShape.mediaHints.filter(hint => ['.m3u8','.mpd','.mp4','.webm','.vtt'].includes(hint)) : [],
+                characters: Number.isInteger(item.responseShape.characters) ? item.responseShape.characters : undefined,
+                truncated: item.responseShape.truncated === true
+            } : undefined,
             hasIframe: typeof item.hasIframe === 'boolean' ? item.hasIframe : undefined };
-        const key = item.kind + '|' + item.url + '|' + (item.status || '');
+        const key = (item.requestId ?? '') + '|' + item.kind + '|' + item.url + '|' + (item.status || '');
         if (seen.has(key)) return;
         seen.add(key);
         records.push(item);
