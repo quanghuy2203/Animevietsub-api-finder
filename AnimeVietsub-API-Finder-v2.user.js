@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnimeVietsub API Finder
 // @namespace    https://github.com/quanghuy2203/Animevietsub-api-finder
-// @version      2.0.7
+// @version      2.0.8
 // @description  Find fetch, XHR, iframe, video and JSON requests used by AnimeVietsub
 // @match        *://*/*
 // @run-at       document-start
@@ -57,7 +57,27 @@
             '  };',
             '  XMLHttpRequest.prototype.send = function () {',
             '    const xhr = this;',
-            '    xhr.addEventListener("load", function () { emit("xhr-response", xhr.responseURL || xhr.__avsUrl, { method: String(xhr.__avsMethod).toUpperCase(), status: xhr.status, contentType: xhr.getResponseHeader("content-type") || "" }); }, { once: true });',
+            "    const body = arguments[0];",
+            "    const target = new URL(xhr.__avsUrl, location.href);",
+            "    const inspect = target.origin === location.origin && target.pathname === \"/ajax/player\" && /^post$/i.test(xhr.__avsMethod);",
+            "    let bodyKeys;",
+            "    if (inspect) {",
+            "      try {",
+            "        if (body instanceof FormData || body instanceof URLSearchParams) bodyKeys = [...new Set(body.keys())];",
+            "        else if (typeof body === \"string\" && body.length <= 64000) {",
+            "          if (body.trim().startsWith(\"{\")) bodyKeys = Object.keys(JSON.parse(body));",
+            "          else if (body.includes(\"=\")) bodyKeys = [...new Set(new URLSearchParams(body).keys())];",
+            "        }",
+            "      } catch (_) {}",
+            "    }",
+            "    xhr.addEventListener(\"load\", function () {",
+            "      const contentType = xhr.getResponseHeader(\"content-type\") || \"\";",
+            "      let hasIframe;",
+            "      if (inspect && xhr.responseURL && new URL(xhr.responseURL).origin === location.origin && /text\\/html/i.test(contentType) && (xhr.responseType === \"\" || xhr.responseType === \"text\")) {",
+            "        hasIframe = /<iframe\\b/i.test(xhr.responseText);",
+            "      }",
+            "      emit(\"xhr-response\", xhr.responseURL || xhr.__avsUrl, { method: String(xhr.__avsMethod).toUpperCase(), status: xhr.status, contentType, bodyKeys, hasIframe });",
+            "    }, { once: true });",
             '    return originalSend.apply(this, arguments);',
             '  };',
             '  const observe = entries => entries.forEach(entry => emit("resource", entry.name, { initiatorType: entry.initiatorType || "" }));',
@@ -84,7 +104,7 @@
         panel = document.createElement('section');
         panel.id = 'avs-api-finder-panel';
         panel.innerHTML = [
-            '<div class="avs-head"><strong>AVS API Finder</strong><button data-action="hide">×</button></div>',
+            '<div class="avs-head"><strong>AVS API Finder</strong><button data-action="hide" aria-expanded="true" aria-label="Thu nhỏ">−</button></div>',
             '<div class="avs-tools"><input data-filter placeholder="Lọc URL..."><button data-action="copy">Copy</button><button data-action="download">JSON</button><button data-action="clear">Clear</button></div>',
             '<div class="avs-count">0 requests</div>',
             '<pre data-list></pre>'
@@ -107,7 +127,16 @@
         filter = panel.querySelector('[data-filter]');
         panel.addEventListener('click', event => {
             const action = event.target.closest('button')?.dataset.action;
-            if (action === 'hide') panel.style.display = 'none';
+            if (action === 'hide') {
+                const button = event.target.closest('button');
+                const collapsed = button.getAttribute('aria-expanded') === 'true';
+                button.setAttribute('aria-expanded', String(!collapsed));
+                button.setAttribute('aria-label', collapsed ? 'Mở rộng' : 'Thu nhỏ');
+                button.textContent = collapsed ? '+' : '−';
+                for (const element of panel.querySelectorAll('.avs-tools, .avs-count, [data-list]')) {
+                    element.style.display = collapsed ? 'none' : '';
+                }
+            }
             if (action === 'clear') { records.length = 0; seen.clear(); render(); }
             if (action === 'copy') copyText(JSON.stringify(records, null, 2));
             if (action === 'download') downloadJson();
@@ -159,7 +188,9 @@
         const path = url.pathname.split('/').map(p => p.length > 32 ? '[redacted]' : p).join('/');
         item = { kind: item.kind, url: url.origin + path, method: item.method,
             status: item.status, contentType: item.contentType,
-            queryKeys: [...new Set(url.searchParams.keys())] };
+            queryKeys: [...new Set(url.searchParams.keys())],
+            bodyKeys: Array.isArray(item.bodyKeys) ? item.bodyKeys.filter(key => typeof key === 'string' && /^[a-z0-9_.\[\]-]{1,64}$/i.test(key)).slice(0, 50) : undefined,
+            hasIframe: typeof item.hasIframe === 'boolean' ? item.hasIframe : undefined };
         const key = item.kind + '|' + item.url + '|' + (item.status || '');
         if (seen.has(key)) return;
         seen.add(key);
@@ -174,7 +205,7 @@
         const query = (filter?.value || '').toLowerCase();
         const visible = records.filter(item => JSON.stringify(item).toLowerCase().includes(query));
         panel.querySelector('.avs-count').textContent = records.length + ' requests (' + visible.length + ' shown)';
-        list.textContent = visible.map(item => '[' + item.kind + '] ' + item.url + (item.status ? ' | status=' + item.status : '') + (item.contentType ? ' | ' + item.contentType : '')).join('\n');
+        list.textContent = visible.map(item => '[' + item.kind + '] ' + item.url + (item.status ? ' | status=' + item.status : '') + (item.contentType ? ' | ' + item.contentType : '') + (item.bodyKeys?.length ? ' | POST: ' + item.bodyKeys.join(', ') : '') + (typeof item.hasIframe === 'boolean' ? ' | iframe: ' + (item.hasIframe ? 'Có' : 'Không') : '')).join('\n');
     }
 
     window.addEventListener('message', event => {
