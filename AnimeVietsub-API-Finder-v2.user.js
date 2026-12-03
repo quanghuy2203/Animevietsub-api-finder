@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AnimeVietsub API Finder
 // @namespace    https://github.com/quanghuy2203/Animevietsub-api-finder
-// @version      2.0.4
+// @version      2.0.5
 // @description  Find fetch, XHR, iframe, video and JSON requests used by AnimeVietsub
 // @match        *://*/*
 // @run-at       document-start
@@ -156,7 +156,7 @@
     }
 
     window.addEventListener('message', event => {
-        if (event.source !== window || event.data?.type !== MESSAGE) return;
+        if (event.data?.type !== MESSAGE) return;
         addRecord(event.data.payload);
     });
 
